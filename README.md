@@ -6,12 +6,12 @@
 | | |
 | --- | --- |
 | **Problem** | An LLM agent can be talked into calling tools it should not; a valid credential can still be unusable. |
-| **Result** | HMAC-signed, attenuable capabilities with quotas, revocation and replay protection; **17** adversarial tests. |
+| **Result** | HMAC-signed, attenuable capabilities with quotas, revocation and replay protection; 17 adversarial tests. |
 | **Try it** | `pip install -e .` then `python -m capability_guard demo --output artifacts/receipt.json` |
 <!-- /at-a-glance -->
 
 
-An authentic credential can still be unusable. Its MAC may verify after its quota is exhausted or its issuer key is revoked. The distinction is the main interface in this library:
+An authentic credential can still be unusable: its MAC may verify after its quota is used up or its issuer key is revoked. The library's main interface keeps the authenticity check apart from the usability check:
 
 ```text
 verify(token)             encoding + MAC + identity + time
@@ -20,9 +20,9 @@ execute(token, request)   live authorization + nonce + quota + local effect
 
 The trusted host issues HMAC-SHA256 capabilities for three fictional note operations. An agent can propose a typed request; it cannot grant itself a scope by putting instructions in the text. Issuance, attenuation, rotation, and revocation stay outside the tool allowlist.
 
-## Exercise the boundary
+## Install and run
 
-Python 3.11+ and its standard library are sufficient.
+Needs Python 3.11+ and nothing outside its standard library.
 
 ```bash
 python -m pip install -e .
@@ -54,9 +54,9 @@ with tempfile.TemporaryDirectory() as directory:
     )
 ```
 
-`attenuate()` is issuer-controlled reissuance. Children may narrow scope, resources, lifetime, and budgets. Every child invocation charges all ancestors, so splitting a grant into children cannot multiply its quota. A child also depends on every ancestor and key remaining active.
+`attenuate()` is an issuer method that derives a child credential from a parent. Children may narrow scope, resources, lifetime, and budgets. Every call made with a child charges all of its ancestors, so splitting a grant into children cannot multiply its quota. A child also works only while every ancestor and every key in its chain stay active.
 
-## Where the effect becomes committed
+## Transaction boundary
 
 ```mermaid
 flowchart LR
@@ -69,9 +69,9 @@ flowchart LR
   E --> K[Commit]
 ```
 
-The nonce, quota updates, and effect share one SQLite transaction. A request waiting behind a write lock sees a revocation committed before it proceeds. Expiry is reread after the wait. Storage failure rolls back the whole invocation; a lost response after COMMIT remains a caller ambiguity, rather than a distributed exactly-once guarantee.
+The nonce, quota updates, and effect share one SQLite transaction. A request waiting behind a write lock sees a revocation committed before it proceeds. Expiry is reread after the wait. A storage failure rolls back the whole invocation. If the response is lost after COMMIT, the caller cannot tell whether the effect happened; there is no distributed guarantee that each effect happens only once.
 
-## Code and evidence
+## Code and docs
 
 ```text
 src/capability_guard/authority.py   claims, MACs, policy and SQLite transaction
@@ -83,6 +83,8 @@ scripts/review_mutations.py        three targeted regressions in copies
 scripts/check_authority.py         repository checker
 ```
 
-Start with [credential and quota rules](security/credential-and-quota-rules.md), then the [transaction boundary](security/transaction-boundary.md). The [authorization regressions](security/authorization-regressions.md) and [replay trials](security/replay-and-quota-trials.md) record 17 passing contracts and the exercised concurrency cases.
+Start with [credential and quota rules](security/credential-and-quota-rules.md), then the [transaction boundary](security/transaction-boundary.md). The [authorization regressions](security/authorization-regressions.md) and [replay trials](security/replay-and-quota-trials.md) record 17 passing contracts and the concurrency cases that were run.
 
-The host process, keys, clock, SQLite store, and filesystem are trusted. HMAC uses a shared secret, not public-key signatures. The subject denotes a host context, not a human login. A stolen bearer can spend its remaining rights. Arbitrary code execution or direct database edits bypass this library; logical tool limits are not an OS sandbox. Only this database's local effects participate in the transaction. Never print or commit issuer keys, bearer credentials, or private database contents.
+The host process, keys, clock, SQLite store, and filesystem are trusted. HMAC uses a shared secret; the library does not use public-key signatures. The subject names a host context and is not a human login. Anyone holding a stolen bearer credential can spend its remaining rights. Arbitrary code execution or direct database edits bypass this library, and the tool limits are logical checks rather than an OS sandbox. The transaction covers only local effects in this database.
+
+Never print or commit issuer keys, bearer credentials, or private database contents.
